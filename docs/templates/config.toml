@@ -57,6 +57,12 @@ verbose = false
 # users = ["channel-user-id"]
 # roles = ["channel-role-id"]
 
+# Category rules also cover future channels and threads within that category.
+# Exact channel rules override category rules; unmatched channels are denied
+# whenever channels or categories are configured for the guild.
+# [auth.guilds."guild-id".categories."category-id"]
+# roles = ["category-role-id"]
+
 # Guild response behavior. DMs always use all.
 [responses]
 # Default guild mode: all, mention-or-reply, or prefix. Default: all.
