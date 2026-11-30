@@ -179,7 +179,7 @@ For launchd/systemd, run `catty auth` as the same OS user that runs Catty. If yo
 
 `auth.users` is the global user allowlist. It applies to DMs and to guilds that do not have a more specific `auth.guilds.{guildId}` override.
 
-Guild auth is nested by guild ID. Users and roles can be allowed at the guild level or narrowed inside a guild channel. A configured guild overrides the global `auth.users` default for that guild.
+Guild auth is nested by guild ID. Users and roles can be allowed at the guild level or narrowed inside a guild channel or category. A configured guild overrides the global `auth.users` default for that guild.
 
 Semantics:
 
@@ -191,13 +191,27 @@ Semantics:
 - missing guild IDs: guild messages follow `auth.users`.
 - guild `users`/`roles` omitted: anyone in that guild passes the guild principal check.
 - guild `users`/`roles` present: matching a listed user or listed role passes the guild principal check.
-- guild `channels` omitted: any channel in that guild is allowed.
-- guild `channels` present but empty: no channels in that guild are allowed.
-- `channels.{channelId}` present: that channel is allowed; missing channel IDs are denied.
-- channel `users`/`roles` omitted: anyone passing the guild check may use that channel.
-- channel `users`/`roles` present: matching a listed user or listed role passes the channel principal check.
+- guild `channels` and `categories` both omitted: any channel in that guild is allowed.
+- either map present: access is restricted to matching channel or category entries; an empty map grants no access by itself.
+- `channels.{channelId}` present: use that exact channel's rule, even if its category has a different rule. An explicit channel denial cannot fall back to category permission.
+- otherwise, `categories.{categoryId}` present: channels in that category, including future channels, use its rule. Threads resolve through their parent channel to its category; category rules are not parent-channel rules.
+- channel/category `users`/`roles` omitted: anyone passing the guild check passes that scope.
+- channel/category `users`/`roles` present: matching a listed user or listed role passes that scope. Guild restrictions still apply.
+- category membership is fetched fresh; missing/inaccessible channels, lookup failures and guild/type mismatches deny access. Explicit channel rules do not require category lookup. Listing a category ID under `channels` does not grant access to its children.
 
 Empty `users` or `roles` arrays match nobody for that array. If both users and roles exist at the same scope, matching either one passes that scope.
+
+For example, allow everyone in one ticket category and one separate giveaway channel, but nowhere else in this guild:
+
+```toml
+[auth.guilds."744282929684938844"]
+
+[auth.guilds."744282929684938844".categories."1193319399428456660"]
+
+[auth.guilds."744282929684938844".channels."1188919463836385381"]
+```
+
+To narrow the category to staff, add `roles = ["staff-role-id"]` under its category table. Authorization does not grant Discord channel visibility or send permissions. Response modes are unchanged: category authorization alone does not enable unmentioned messages; use existing response settings separately.
 
 ## Response modes
 

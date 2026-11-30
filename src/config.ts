@@ -11,6 +11,7 @@ import {
 import { homedir } from "node:os"
 import { dirname, extname, join, relative, resolve } from "node:path"
 import templateConfig from "../docs/templates/config.toml" with { type: "text" }
+import type { DiscordAuthConfig } from "./discord-auth"
 import type { ResponsesConfig } from "./responses"
 import type { DiscordSessionConfig } from "./sessions"
 
@@ -219,20 +220,7 @@ export const config = Bun.TOML.parse(configText) as {
 		thinking?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh"
 		apiKeys?: Record<string, string>
 	}
-	auth?: {
-		users?: string[]
-		guilds?: Record<
-			string,
-			{
-				users?: string[]
-				roles?: string[]
-				channels?: Record<
-					string,
-					{ users?: string[]; roles?: string[] }
-				>
-			}
-		>
-	}
+	auth?: DiscordAuthConfig
 	responses?: ResponsesConfig
 	jobs?: {
 		enabled?: boolean

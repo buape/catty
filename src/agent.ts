@@ -47,6 +47,7 @@ import {
 	readPostMigrationPrompts,
 	workspace
 } from "./config"
+import { allowedDiscordUser as checkDiscordUser } from "./discord-auth"
 import {
 	extractDiscordComponentResponse,
 	splitDiscordContent
@@ -658,35 +659,9 @@ export async function startCatty(options?: { newSession?: boolean }) {
 			} catch {}
 		}
 
-		const globalUserAllowed =
-			auth.users === undefined ? true : auth.users.includes(userId)
-		if (!guildId) return globalUserAllowed
-
-		const guild = auth.guilds?.[guildId]
-		if (!guild) return globalUserAllowed
-		const channel =
-			guild?.channels === undefined
-				? undefined
-				: guild.channels[channelId]
-		const guildPrincipalAllowed = guild
-			? guild.users === undefined && guild.roles === undefined
-				? true
-				: (guild.users?.includes(userId) ?? false) ||
-					(guild.roles?.some((role: string) =>
-						roles.includes(role)
-					) ??
-						false)
-			: false
-		const channelPrincipalAllowed = channel
-			? channel.users === undefined && channel.roles === undefined
-				? true
-				: (channel.users?.includes(userId) ?? false) ||
-					(channel.roles?.some((role: string) =>
-						roles.includes(role)
-					) ??
-						false)
-			: guild?.channels === undefined
-		return guildPrincipalAllowed && channelPrincipalAllowed
+		return checkDiscordUser(auth, guildId, channelId, userId, roles, (id) =>
+			client.fetchChannel(id, true)
+		)
 	}
 
 	const shouldLogDm = (
