@@ -1490,8 +1490,8 @@ ${JSON.stringify(trigger, null, 2)}
 			}
 		},
 		{
-			commands: [cattyCommand, stopCommand, messageContext.command],
-			modals: [new CattyFormModal(), messageContext.modal],
+			commands: [cattyCommand, stopCommand, messageContext],
+			modals: [new CattyFormModal()],
 			components: [
 				new CattyWildcardButton(),
 				new CattyWildcardStringSelect(),
