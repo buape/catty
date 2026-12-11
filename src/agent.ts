@@ -54,6 +54,7 @@ import {
 } from "./discord-message"
 import { createJobsController, migrateHeartbeatToJob } from "./jobs"
 import { createReactionListeners } from "./listeners/reactions"
+import { createMessageContextCommand } from "./message-context-command"
 import { cattySystemPrompt } from "./prompt"
 import { resolveDiscordSession } from "./sessions"
 import { createDiscordTool } from "./tools/discord"
@@ -724,6 +725,26 @@ export async function startCatty(options?: { newSession?: boolean }) {
 			console.error("[discord] DM log send failed", error)
 		}
 	}
+
+	const messageContext = createMessageContextCommand({
+		allowed: allowedDiscordUser,
+		async prompt(channelId, guildId, prompt) {
+			const runtime = await getDiscordPiRuntime(channelId, guildId)
+			let text = ""
+			await runtime.enqueuePi(async () => {
+				const unsubscribe = runtime.session.subscribe((event) => {
+					if (event.type === "agent_end")
+						text = finalAssistantText(event.messages)
+				})
+				try {
+					await runtime.promptSession(prompt)
+				} finally {
+					unsubscribe()
+				}
+			})
+			return text
+		}
+	})
 
 	class CattyCommand extends Command {
 		name = "catty"
@@ -1469,8 +1490,8 @@ ${JSON.stringify(trigger, null, 2)}
 			}
 		},
 		{
-			commands: [cattyCommand, stopCommand],
-			modals: [new CattyFormModal()],
+			commands: [cattyCommand, stopCommand, messageContext.command],
+			modals: [new CattyFormModal(), messageContext.modal],
 			components: [
 				new CattyWildcardButton(),
 				new CattyWildcardStringSelect(),
