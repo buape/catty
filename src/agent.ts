@@ -306,8 +306,7 @@ export async function startCatty(options?: { newSession?: boolean }) {
 		discordTool,
 		discordForms.tool,
 		memoryTool.definition,
-		jobs.toolDefinition,
-		createRuntimeInfoTool()
+		jobs.toolDefinition
 	]
 
 	const channelSessions = config.pi?.channelSessions === true
@@ -315,13 +314,17 @@ export async function startCatty(options?: { newSession?: boolean }) {
 		sessionDir?: string,
 		forceNewSession = false
 	) => {
+		let currentSession: AgentSession | undefined
 		const { session, modelFallbackMessage } = await createAgentSession({
 			cwd: workspace,
 			agentDir,
 			modelRuntime,
 			resourceLoader,
 			settingsManager,
-			customTools,
+			customTools: [
+				...customTools,
+				createRuntimeInfoTool(() => currentSession)
+			],
 			sessionManager:
 				forceNewSession || options?.newSession
 					? SessionManager.create(workspace, sessionDir)
@@ -331,6 +334,7 @@ export async function startCatty(options?: { newSession?: boolean }) {
 				? { thinkingLevel: config.pi.thinking }
 				: {})
 		})
+		currentSession = session
 		await session.bindExtensions({})
 		return { session, modelFallbackMessage }
 	}
@@ -546,19 +550,24 @@ export async function startCatty(options?: { newSession?: boolean }) {
 		}
 	})
 	const createSeparateJobsSession = async () => {
+		let currentSession: AgentSession | undefined
 		const result = await createAgentSession({
 			cwd: workspace,
 			agentDir,
 			modelRuntime,
 			resourceLoader,
 			settingsManager,
-			customTools,
+			customTools: [
+				...customTools,
+				createRuntimeInfoTool(() => currentSession)
+			],
 			sessionManager: SessionManager.inMemory(workspace),
 			...(model ? { model } : {}),
 			...(config.pi?.thinking
 				? { thinkingLevel: config.pi.thinking }
 				: {})
 		})
+		currentSession = result.session
 		await result.session.bindExtensions({})
 		return result
 	}

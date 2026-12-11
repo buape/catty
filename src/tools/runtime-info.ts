@@ -1,3 +1,4 @@
+import type { AgentSession } from "@earendil-works/pi-coding-agent"
 import { type Static, Type } from "typebox"
 import cattyPackage from "../../package.json"
 import { Tool } from "./tool"
@@ -8,11 +9,39 @@ type RuntimeInfoParams = Static<typeof runtimeInfoSchema>
 class RuntimeInfoTool extends Tool<typeof runtimeInfoSchema> {
 	name = "runtime_info"
 	label = "Catty Runtime Info"
+
+	constructor(
+		private getSession: () =>
+			| Pick<
+					AgentSession,
+					| "model"
+					| "thinkingLevel"
+					| "sessionId"
+					| "getContextUsage"
+					| "getActiveToolNames"
+			  >
+			| undefined
+	) {
+		super()
+	}
 	description =
-		"Get the running Catty version, latest GitHub release notes, and project links for releases, issues, and opening a pull request."
+		"Get the current pi session model/provider, thinking level, context usage, active tools and session ID, plus the running Catty version, latest GitHub release notes, and project links for releases, issues, and opening a pull request."
 	parameters = runtimeInfoSchema
 
 	protected async execute(_toolCallId: string, _params: RuntimeInfoParams) {
+		const session = this.getSession()
+		const model = session?.model
+		const context = session?.getContextUsage()
+		const sessionInfo = session
+			? [
+					`Pi session ID: ${session.sessionId}`,
+					`Model: ${model ? `${model.provider}/${model.id} (${model.name})` : "unavailable"}`,
+					`Thinking level: ${session.thinkingLevel}`,
+					`Context window: ${context?.contextWindow ?? model?.contextWindow ?? "unavailable"} tokens`,
+					`Estimated context usage: ${context?.tokens ?? "unknown"} tokens (${context?.percent == null ? "unknown" : context.percent.toFixed(1)}%)`,
+					`Active tools: ${session.getActiveToolNames().join(", ") || "none"}`
+				].join("\n")
+			: "Pi session information is unavailable."
 		let releaseInfo = "Latest release details are unavailable right now."
 		try {
 			const response = await fetch(
@@ -53,6 +82,7 @@ class RuntimeInfoTool extends Tool<typeof runtimeInfoSchema> {
 
 		const text = [
 			`Running Catty version: ${cattyPackage.version}`,
+			sessionInfo,
 			releaseInfo,
 			"Project: https://github.com/buape/catty",
 			"Releases: https://github.com/buape/catty/releases",
@@ -67,4 +97,6 @@ class RuntimeInfoTool extends Tool<typeof runtimeInfoSchema> {
 	}
 }
 
-export const createRuntimeInfoTool = () => new RuntimeInfoTool().toDefinition()
+export const createRuntimeInfoTool = (
+	getSession: ConstructorParameters<typeof RuntimeInfoTool>[0]
+) => new RuntimeInfoTool(getSession).toDefinition()
