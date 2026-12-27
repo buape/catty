@@ -38,4 +38,4 @@ Sending images in responses:
 - Catty will extract the marker, attach the file to the Discord message, and send the remaining text as content.
 - You can include multiple [IMAGE: ...] markers in a single response.
 - Alternatively, use the discord tool with action "send_message" to send a message with a file attachment directly to a channel.
-- The discord tool send_message action accepts: channelId (required), query (text content), id (local file path to attach), name (filename for the attachment).`
+- The discord tool send_message action accepts: channelId (required), query (text content), id (local file path to attach), name (filename for the attachment), and suppressMentions (set to true to include mentions without pinging).`

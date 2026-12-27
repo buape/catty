@@ -278,6 +278,12 @@ const discordSchema = Type.Union([
 					description: "Text content of the message to send."
 				})
 			),
+			suppressMentions: Type.Optional(
+				Type.Boolean({
+					description:
+						"Keep mentions in the message without pinging anyone."
+				})
+			),
 			name: Type.Optional(
 				Type.String({
 					description: "Filename for the attachment (e.g. image.png)."
@@ -809,7 +815,12 @@ class SendMessageAction extends DiscordAction {
 		}
 
 		const chunks = content ? splitDiscordContent(content) : [""]
-		const payload: Record<string, unknown> = {}
+		const mentionOptions =
+			this.params.action === "send_message" &&
+			this.params.suppressMentions
+				? { allowed_mentions: { parse: [], replied_user: false } }
+				: {}
+		const payload: Record<string, unknown> = { ...mentionOptions }
 		if (content) payload.content = chunks[0]
 
 		if (filePath) {
@@ -832,7 +843,7 @@ class SendMessageAction extends DiscordAction {
 		)
 		for (const chunk of chunks.slice(1))
 			await this.client.rest.post(Routes.channelMessages(channelId), {
-				body: { content: chunk }
+				body: { ...mentionOptions, content: chunk }
 			})
 		return result
 	}
