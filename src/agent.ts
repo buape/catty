@@ -56,6 +56,7 @@ import { createJobsController, migrateHeartbeatToJob } from "./jobs"
 import { createReactionListeners } from "./listeners/reactions"
 import { createMessageContextCommand } from "./message-context-command"
 import { ChatSteering, UnprocessedInputError } from "./message-delivery"
+import { ModelRunError } from "./model-run-error"
 import { createPiQueue } from "./pi-queue"
 import { cattySystemPrompt } from "./prompt"
 import { resolveResponses } from "./responses"
@@ -416,22 +417,16 @@ export async function startCatty(options?: { newSession?: boolean }) {
 				let overflowCompacted = false
 				let promptError: unknown
 				let settlementError: unknown
-				let modelFailure: Error | undefined
+				let modelFailure: ModelRunError | undefined
+				let retried = false
 				const activeSession = runtime.session
 				const unsubscribe = activeSession.subscribe((event) => {
-					if (
-						event.type === "message_end" &&
-						event.message.role === "assistant"
-					)
-						modelFailure =
-							event.message.stopReason === "error" ||
-							event.message.stopReason === "aborted"
-								? new Error(
-										event.message.errorMessage ||
-											event.message.stopReason
-									)
-								: undefined
+					if (event.type === "auto_retry_start") retried = true
 					if (event.type === "agent_end") {
+						modelFailure = ModelRunError.fromMessages(
+							event.messages,
+							retried
+						)
 						const assistant = event.messages
 							.filter(
 								(message) =>
@@ -517,7 +512,7 @@ export async function startCatty(options?: { newSession?: boolean }) {
 					throw settlementError
 				}
 				if (promptError) throw promptError
-				if (beforeRecovery && modelFailure) throw modelFailure
+				if (modelFailure) throw modelFailure
 			}
 		}
 		return runtime
@@ -669,8 +664,17 @@ export async function startCatty(options?: { newSession?: boolean }) {
 			} catch {}
 		}
 
-		return checkDiscordUser(auth, guildId, channelId, userId, roles, (id) =>
-			client.fetchChannel(id, true)
+		return checkDiscordUser(
+			auth,
+			guildId,
+			channelId,
+			userId,
+			roles,
+			async (id) => {
+				const channel = await client.fetchChannel(id, true)
+				if (!channel) throw new Error("Channel unavailable")
+				return channel
+			}
 		)
 	}
 
@@ -877,7 +881,9 @@ ${content}
 				const response =
 					error instanceof AutoCompactionFailedError
 						? "Catty restarted its pi session after auto-compaction failed. Please resend your message."
-						: "Catty hit an error. Check service logs."
+						: error instanceof ModelRunError
+							? error.message
+							: "Catty hit an error. Check service logs."
 				await interaction.reply(response)
 				if (logDm)
 					await sendDmLog(
@@ -1338,7 +1344,8 @@ ${content || "[no text content]"}
 			await job.catch(async (error) => {
 				console.error("[pi] error for message", data.message.id, error)
 				const response =
-					error instanceof UnprocessedInputError
+					error instanceof UnprocessedInputError ||
+					error instanceof ModelRunError
 						? error.message
 						: error instanceof AutoCompactionFailedError
 							? "Catty restarted its pi session after auto-compaction failed. Please resend your message."
@@ -1416,7 +1423,9 @@ ${JSON.stringify(trigger, null, 2)}
 				} catch (error) {
 					console.error("[pi] error for component", data.id, error)
 					await interaction.reply(
-						"Catty hit an error. Check service logs."
+						error instanceof ModelRunError
+							? error.message
+							: "Catty hit an error. Check service logs."
 					)
 				}
 			})

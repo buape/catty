@@ -17,6 +17,7 @@ import {
 	extractDiscordComponentResponse,
 	splitDiscordContent
 } from "./discord-message"
+import { ModelRunError } from "./model-run-error"
 
 export function createMessageContextCommand(options: {
 	allowed: (
@@ -182,13 +183,15 @@ ${instructions || "Answer the selected message."}
 						})
 				}
 				await interaction.reply("Sent.")
-			} catch {
+			} catch (error) {
 				console.error(
 					"[discord] message context request failed",
 					interaction.rawData.id
 				)
 				await interaction.reply(
-					"Could not answer this message. It may have been deleted or become inaccessible; otherwise check service logs."
+					error instanceof ModelRunError
+						? error.message
+						: "Could not answer this message. It may have been deleted or become inaccessible; otherwise check service logs."
 				)
 			}
 		}
