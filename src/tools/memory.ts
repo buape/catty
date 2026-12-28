@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { addLineNumbers, createStore, type QMDStore } from "@tobilu/qmd"
 import { type Static, Type } from "typebox"
@@ -106,8 +107,22 @@ class MemoryTool extends Tool<typeof memorySchema> {
 			console.error("[memory] predownload setup failed", error)
 			return
 		}
+		// QMD hides download progress. Use its downloader and cache before warmup.
+		const download = async (model?: string) => {
+			if (!model || !process.stdout.isTTY || process.env.CI) return
+			const { resolveModelFile } = await import("node-llama-cpp")
+			await resolveModelFile(model, {
+				directory: join(
+					process.env.XDG_CACHE_HOME || join(homedir(), ".cache"),
+					"qmd",
+					"models"
+				),
+				cli: true
+			})
+		}
 		try {
 			console.log("[memory] predownload query expansion model")
+			await download(store.internal.llm?.generateModelName)
 			await store.expandQuery("Catty memory recall", {
 				intent: "Warm up QMD memory recall"
 			})
@@ -116,6 +131,7 @@ class MemoryTool extends Tool<typeof memorySchema> {
 		}
 		try {
 			console.log("[memory] predownload embedding model")
+			await download(store.internal.llm?.embedModelName)
 			await store.internal.llm?.embed("Catty memory recall", {
 				isQuery: true
 			})

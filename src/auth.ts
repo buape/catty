@@ -99,7 +99,7 @@ export const runCattyAuth = async (
 		modelsPath: settings.modelsPath
 	})
 	for (const [keyProvider, key] of Object.entries(settings.apiKeys)) {
-		if (typeof key === "string")
+		if (typeof key === "string" && keyProvider !== "elevenlabs")
 			await modelRuntime.setRuntimeApiKey(keyProvider, key)
 	}
 

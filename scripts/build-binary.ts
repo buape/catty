@@ -11,7 +11,7 @@ const result = await Bun.build({
 	root: resolve(import.meta.dir, ".."),
 	entrypoints: ["src/index.ts", "src/extensions/codemode/worker.ts"],
 	compile: { target: target as Bun.Build.CompileTarget, outfile },
-	external: ["@node-llama-cpp/*"],
+	external: ["@node-llama-cpp/*", "ffmpeg-static"],
 	loader: { ".wasm": "file" },
 	plugins: [embedPhoton]
 })

@@ -35,9 +35,15 @@ By default there is exactly one main pi session object for Discord runtime. It i
 
 Set `[pi].channelSessions = true` to opt in to one persistent pi session and one queue per Discord channel. Channel sessions are created lazily under workspace internal state, so messages in different channels can run simultaneously while messages in the same channel stay ordered.
 
-A guild override (`[pi.guilds."guild-id"].session = "guild"`) instead shares a persistent session and queue across that guild's channels regardless of the global setting. Messages, reactions, components, and `/stop` pass the guild ID to the same resolver. Guild/channel keys and directories are namespaced separately; existing histories are not merged. Unconfigured guilds, DMs, voice, and jobs keep their existing behavior.
+A guild override (`[pi.guilds."guild-id"].session = "guild"`) instead shares a persistent session and queue across that guild's channels regardless of the global setting. Messages, live voice turns, reactions, components, and `/stop` pass the guild ID to the same resolver. Guild/channel keys and directories are namespaced separately; existing histories are not merged. Unconfigured guilds, DMs, and jobs keep their existing behavior.
 
 Maintenance prompts are deliberate exceptions so they do not pollute resumed Discord conversation history: scheduled jobs use a shared separate in-memory jobs session by default, and post-migration prompts run before the main session starts in a separate in-memory side session. A job can set `session = "main"` to use the main queue/session instead.
+
+## Discord voice
+
+Catty can connect to one voice channel at a time. All joins start deafened. Only an authorized participant can start a timed listening session with `/listen`. Stopping or timing out cancels capture, transcription and playback. Voice messages and uploaded audio follow text authorization and response rules independently.
+
+Live speech uses the voice channel's pi session, memory and tools. Interruptions steer the active voice turn. Unrelated work stays in the normal queue. See [Discord voice](config.md#discord-voice).
 
 ## Config
 

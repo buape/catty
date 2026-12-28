@@ -39,6 +39,7 @@ import {
 	SessionManager,
 	SettingsManager
 } from "@earendil-works/pi-coding-agent"
+import { createAudio, voiceLog } from "./audio"
 import {
 	cattyWorkspaceDir,
 	clearPostMigrationPrompts,
@@ -65,7 +66,7 @@ import { createDiscordTool } from "./tools/discord"
 import { createDiscordForms } from "./tools/discord-form"
 import { createMemoryTool } from "./tools/memory"
 import { createRuntimeInfoTool } from "./tools/runtime-info"
-import { createCattyWeb } from "./web"
+import { createVoice } from "./voice"
 
 export async function startCatty(options?: { newSession?: boolean }) {
 	const agentDir = String(config.pi?.agentDir ?? getAgentDir()).replace(
@@ -84,7 +85,7 @@ export async function startCatty(options?: { newSession?: boolean }) {
 	})
 
 	for (const [provider, key] of Object.entries(config.pi?.apiKeys ?? {})) {
-		if (typeof key === "string")
+		if (typeof key === "string" && provider !== "elevenlabs")
 			await modelRuntime.setRuntimeApiKey(provider, key)
 	}
 
@@ -297,7 +298,15 @@ export async function startCatty(options?: { newSession?: boolean }) {
 		throw new Error("Discord application info missing id or public key")
 
 	let client: Client
-	const discordTool = createDiscordTool(() => client)
+	let voice: ReturnType<typeof createVoice> | undefined
+	const discordTool = createDiscordTool(
+		() => client,
+		() => voice
+	)
+	const withVoiceState = (text: string) =>
+		voice
+			? `Discord voice state: ${JSON.stringify(voice.state())}\n${text}`
+			: text
 	const discordForms = createDiscordForms(
 		join(cattyWorkspaceDir, "discord-forms.json")
 	)
@@ -466,7 +475,10 @@ export async function startCatty(options?: { newSession?: boolean }) {
 						compactionFailure = event.errorMessage
 				})
 				try {
-					await activeSession.prompt(text, promptOptions)
+					await activeSession.prompt(
+						withVoiceState(text),
+						promptOptions
+					)
 				} catch (error) {
 					promptError = error
 				} finally {
@@ -621,32 +633,9 @@ export async function startCatty(options?: { newSession?: boolean }) {
 		discordPiRuntimes.set(route.key, created)
 		return created
 	}
-	let voicePiRuntime: Promise<PiRuntime> | undefined
-	const getVoicePiRuntime = () => {
-		if (!channelSessions) return Promise.resolve(mainRuntime)
-		voicePiRuntime ??= (async () => {
-			const sessionDir = join(cattyWorkspaceDir, "voice-session")
-			const { session, modelFallbackMessage } =
-				await createPiSession(sessionDir)
-			if (modelFallbackMessage)
-				console.log(`[pi:voice] ${modelFallbackMessage}`)
-			console.log(
-				`[pi:voice] session: ${session.sessionFile ?? session.sessionId}`
-			)
-			return createPiRuntime({
-				label: "voice",
-				session,
-				restartSession: async () => {
-					const { session, modelFallbackMessage } =
-						await createPiSession(sessionDir, true)
-					if (modelFallbackMessage)
-						console.log(`[pi:voice] ${modelFallbackMessage}`)
-					return session
-				}
-			})
-		})()
-		return voicePiRuntime
-	}
+	const audio = createAudio(modelRuntime, mainRuntime.session.model)
+	if (!audio)
+		voiceLog("disabled: check voice settings and transcription auth")
 
 	const allowedDiscordUser = async (
 		guildId: string | undefined,
@@ -656,11 +645,20 @@ export async function startCatty(options?: { newSession?: boolean }) {
 	) => {
 		const auth = config.auth ?? {}
 		let roles = roleIds
-		if (guildId && roles.length === 0) {
+		const guild = guildId ? auth.guilds?.[guildId] : undefined
+		if (
+			guildId &&
+			roles.length === 0 &&
+			(guild?.roles?.length ||
+				guild?.channels?.[channelId]?.roles?.length ||
+				Object.values(guild?.categories ?? {}).some(
+					(scope) => scope.roles?.length
+				))
+		) {
 			try {
-				roles = (await client.fetchMember(guildId, userId)).roles.map(
-					(role) => role.id
-				)
+				roles = (
+					await client.fetchMember(guildId, userId, true)
+				).roles.map((role) => role.id)
 			} catch {}
 		}
 
@@ -676,6 +674,125 @@ export async function startCatty(options?: { newSession?: boolean }) {
 				return channel
 			}
 		)
+	}
+
+	if (audio) {
+		const turns = new WeakMap<
+			AbortSignal,
+			{ reply: (text: string) => void }
+		>()
+		voice = createVoice({
+			audio,
+			getClient: () => client,
+			allowedDiscordUser,
+			onTurn: async (guildId, channelId, prompt, listening, reply) => {
+				const runtime = await getDiscordPiRuntime(channelId, guildId)
+				if (listening.aborted) return
+				const currentTurn = turns.get(listening)
+				if (
+					currentTurn &&
+					runtime.session.isStreaming &&
+					!runtime.session.isCompacting
+				) {
+					voiceLog("steering active pi turn", channelId)
+					currentTurn.reply = reply
+					await runtime.session.steer(withVoiceState(prompt))
+					return
+				}
+				await runtime.enqueuePi(async () => {
+					if (listening.aborted)
+						return voiceLog(
+							"skipped queued turn: disconnected",
+							channelId
+						)
+					voiceLog("pi turn started", channelId)
+					const turn = { reply }
+					turns.set(listening, turn)
+					let text = ""
+					let spoken = ""
+					let respond = reply
+					const unsubscribe = runtime.session.subscribe((event) => {
+						if (
+							event.type === "message_start" &&
+							event.message.role === "user"
+						) {
+							// Don't route in-flight deltas to a new speaker before pi consumes the steer.
+							respond = turn.reply
+						}
+						if (
+							event.type === "message_start" &&
+							event.message.role === "assistant"
+						) {
+							text = ""
+							spoken = ""
+						}
+						if (
+							audio.speech &&
+							event.type === "message_update" &&
+							respond === turn.reply
+						) {
+							const update = event.assistantMessageEvent
+							// Responses marks the final answer as stop while commentary is still pending.
+							if (
+								(update.type !== "text_delta" &&
+									update.type !== "text_end") ||
+								event.message.role !== "assistant" ||
+								event.message.stopReason !== "stop" ||
+								![
+									"openai-codex-responses",
+									"openai-responses",
+									"azure-openai-responses"
+								].includes(update.partial.api) ||
+								update.partial.content.some(
+									(block, index) =>
+										block.type === "toolCall" ||
+										(block.type === "text" &&
+											index !== update.contentIndex)
+								)
+							)
+								return
+							if (update.type === "text_delta")
+								text += update.delta
+							else text = update.content
+							if (!text.startsWith(spoken)) return
+							const remaining = text.slice(spoken.length)
+							const phrase =
+								update.type === "text_end"
+									? remaining
+									: remaining.match(
+											/^\s*[^\n]*?[.!?](?=\s)|^\s*[^\n]{36,}?[,;:](?=\s)/u
+										)?.[0]
+							if (
+								phrase?.trim() &&
+								!phrase.includes("NO_REPLY")
+							) {
+								spoken += phrase
+								voiceLog(
+									"streaming phrase",
+									phrase.length,
+									"chars"
+								)
+								respond(phrase.trim())
+							}
+						}
+						if (event.type === "agent_end" && !event.willRetry)
+							text = finalAssistantText(event.messages)
+						if (event.type === "agent_settled" && event.aborted)
+							text = ""
+					})
+					try {
+						await runtime.promptSession(prompt)
+						if (respond !== turn.reply || !text.startsWith(spoken))
+							return
+						const rest = text.slice(spoken.length).trim()
+						if (!spoken || rest) respond(rest)
+					} finally {
+						turns.delete(listening)
+						unsubscribe()
+					}
+				})
+			}
+		})
 	}
 
 	const shouldLogDm = (
@@ -897,7 +1014,8 @@ ${content}
 
 	class StopCommand extends Command {
 		name = "stop"
-		description = "Cancel the current Catty turn in this channel"
+		description =
+			"Cancel the current turn and stop listening if this is the active voice channel"
 
 		async run(interaction: CommandInteraction) {
 			const guildId = interaction.rawData.guild_id
@@ -937,6 +1055,7 @@ ${content}
 				return
 			}
 
+			if (voice?.state().channelId === channelId) voice.deafen()
 			const runtime = await getDiscordPiRuntime(channelId, guildId)
 			try {
 				runtime.steering.closeAdmission()
@@ -1105,6 +1224,26 @@ ${content}
 					attachmentLines.push(
 						`- Filename: ${attachment.filename ?? filename}\n  Content-Type: ${mimeType}\n  Size: ${attachment.size ?? buffer.byteLength} bytes\n  Local-Path: ${filePath}`
 					)
+					if (
+						audio &&
+						(mimeType.startsWith("audio/") ||
+							/\.(aac|aiff?|amr|caf|flac|m4[ab]|mp[23]|oga|ogg|opus|wav|wave|webm|wma)$/i.test(
+								filename
+							))
+					) {
+						try {
+							const transcript = await audio.transcribe(
+								new File([buffer], filename, { type: mimeType })
+							)
+							content += `\n\nAudio transcript (${filename}):\n${transcript || "[no speech]"}`
+						} catch (error) {
+							console.error(
+								"[voice] attachment transcription failed",
+								error
+							)
+							content += `\n\nAudio transcript (${filename}): [transcription failed]`
+						}
+					}
 					if (mimeType.startsWith("image/")) {
 						images.push({
 							type: "image",
@@ -1514,6 +1653,7 @@ ${JSON.stringify(trigger, null, 2)}
 	const gateway = new GatewayPlugin({
 		intents:
 			GatewayIntents.Guilds |
+			(voice ? GatewayIntents.GuildVoiceStates : 0) |
 			GatewayIntents.GuildMessages |
 			GatewayIntents.DirectMessages |
 			GatewayIntents.GuildMessageReactions |
@@ -1534,7 +1674,12 @@ ${JSON.stringify(trigger, null, 2)}
 			}
 		},
 		{
-			commands: [cattyCommand, stopCommand, messageContext],
+			commands: [
+				cattyCommand,
+				stopCommand,
+				messageContext,
+				...(voice?.commands ?? [])
+			],
 			modals: [new CattyFormModal()],
 			components: [
 				new CattyWildcardButton(),
@@ -1546,6 +1691,7 @@ ${JSON.stringify(trigger, null, 2)}
 			],
 			listeners: [
 				new AssistantMessage(),
+				...(voice?.listeners ?? []),
 				...createReactionListeners({
 					getClient: () => client,
 					getPiRuntime: getDiscordPiRuntime,
@@ -1553,24 +1699,14 @@ ${JSON.stringify(trigger, null, 2)}
 				})
 			]
 		},
-		[gateway]
+		voice ? [gateway, voice.plugin] : [gateway]
 	)
 
 	const port = Number(config.port ?? 7990)
-	const web =
-		config.web?.enabled === true
-			? createCattyWeb({
-					config: config.web,
-					modelRuntime,
-					getRuntime: getVoicePiRuntime
-				})
-			: undefined
 	const carbonHandler = createHandler(client)
 	const server = Bun.serve({
 		port,
-		...(web ? { hostname: config.web?.host ?? "0.0.0.0" } : {}),
-		fetch: async (request) =>
-			(await web?.handleRequest(request)) ?? carbonHandler(request, {})
+		fetch: (request) => carbonHandler(request, {})
 	})
 	jobs.start({
 		enabled: config.jobs?.enabled,
@@ -1588,6 +1724,7 @@ ${JSON.stringify(trigger, null, 2)}
 	for (const signal of ["SIGINT", "SIGTERM"] as const) {
 		process.on(signal, async () => {
 			jobs.dispose()
+			voice?.leave()
 			gateway.disconnect()
 			for (const runtime of discordPiRuntimes.values()) {
 				const current = await runtime
@@ -1596,14 +1733,12 @@ ${JSON.stringify(trigger, null, 2)}
 				await current.enqueuePi(async () => {})
 				current.session.dispose()
 			}
-			if (voicePiRuntime) (await voicePiRuntime).session.dispose()
 			if (separateJobsRuntime)
 				(await separateJobsRuntime).session.dispose()
 			mainRuntime.steering.closeAdmission()
 			await mainRuntime.session.abort()
 			await mainRuntime.enqueuePi(async () => {})
 			mainRuntime.session.dispose()
-			web?.dispose()
 			server.stop()
 			process.exit(0)
 		})

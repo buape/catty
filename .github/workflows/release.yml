@@ -18,7 +18,8 @@ jobs:
         with:
           bun-version: latest
 
-      - run: bun install --frozen-lockfile
+      # Include native Discord voice bindings for each release target.
+      - run: bun install --frozen-lockfile --os=linux --os=darwin --cpu=x64 --cpu=arm64
 
       - run: bun run typecheck
 

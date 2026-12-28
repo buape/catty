@@ -37,6 +37,8 @@ verbose = false
 [pi.apiKeys]
 # Provider names must match pi's provider IDs. Commented because these are optional.
 # openai = "optional-openai-api-key"
+# openrouter = "your-openrouter-api-key"
+# elevenlabs = "your-elevenlabs-api-key"
 # ollama-cloud = "optional-ollama-cloud-key-if-your-models-json-provider-uses-this-name"
 
 # Authorization.
@@ -71,6 +73,11 @@ verbose = false
 # delivery = "queue"
 # Prefix used when mode is prefix. Default: !catty.
 # prefix = "!catty"
+# Voice settings also apply at guild and channel scope.
+# voiceMode = "intelligent" # intelligent, wake, always
+# autoJoin = false # true for all, or ["channel-id", "another-channel-id"]
+# autoJoinUsers = ["user-id"] # Whose arrival triggers autojoin.
+# voiceUsers = ["user-id"] # Who can use /listen and speak to Catty. Auth always applies.
 
 # Global per-channel response mode overrides for guild channels.
 # [responses.channels]
@@ -90,6 +97,8 @@ verbose = false
 # [responses.guilds."guild-id".channels."channel-id"]
 # mode = "mention-or-reply"
 # delivery = "steer"
+# autoJoin = true
+# voiceMode = "wake"
 
 # Direct message logging.
 [dmLogs]
@@ -109,21 +118,18 @@ verbose = false
 # What to do with one-off jobs after each run. Default: delete.
 # oneOffCleanup = "delete" # or "archive" to move into jobs/_archive
 
-# Browser voice UI. Disabled by default.
-[web]
-# Serve Catty's voice-first web UI at GET /. Discord keeps using /interactions and /events.
-# enabled = true
-# Host used when enabled. 0.0.0.0 allows LAN/Tailscale clients.
-# host = "0.0.0.0"
-# wakeWord = "hey catty"
-# defaultMode = "Push"
-
-[web.voice]
-# OpenAI v1 reuses [pi.apiKeys].openai or pi's stored OpenAI auth.
-# provider = "openai"
-# transcribeModel = "gpt-4o-mini-transcribe"
-# speechModel = "gpt-4o-mini-tts"
-# voice = "alloy"
+# Discord voice. Add provider keys under [pi.apiKeys].
+[voice]
+# enabled = false # Disable even when using GPT-6.3 Astra.
+# provider = "openrouter" # Both directions. Override either independently.
+# transcribeProvider = "openrouter"
+# transcribeModel = "openai/whisper-large-v3-turbo"
+# speechProvider = "elevenlabs"
+# speechModel = "eleven_v4"
+# voice = "your-elevenlabs-voice-id"
+# wakeWords = ["catty"]
+# All joins are deafened. /listen starts a timed session. /deafen ends it early.
+# listenTimeoutSeconds = 300
 
 # DO NOT CHANGE THIS VALUE
 version = 7

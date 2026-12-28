@@ -29,11 +29,14 @@ Fill out the generated config, then restart Catty. Memory starts empty for now.
 At minimum, set the Discord bot token:
 
 ```toml
-[discord]
 token = "your-discord-bot-token"
 ```
 
 Full config reference: [`docs/config.md`](docs/config.md)
+
+## Discord voice
+
+Send a voice message or audio file for a text reply. For live conversation, [configure voice](docs/config.md#discord-voice), join a voice channel and run `/join`. Catty joins deafened. Use `/listen` to start, `/deafen` to stop listening, or `/leave` to disconnect. Listening ends after five minutes by default.
 
 ## GPT subscription OAuth
 

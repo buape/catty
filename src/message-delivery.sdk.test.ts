@@ -330,7 +330,7 @@ test("real SDK: paused tool consumes B/images/metadata before next model call; o
 		const image = {
 			type: "image" as const,
 			mimeType: "image/png",
-			data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1cAAAAASUVORK5CYII="
+			data: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAE0lEQVR4nGP8+/cvAwMDCwMYAAAjzAL962fXNwAAAABJRU5ErkJggg=="
 		}
 		const bInput = envelope(
 			"B",

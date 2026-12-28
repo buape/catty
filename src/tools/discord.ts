@@ -1,6 +1,7 @@
 import { type Client, Routes } from "@buape/carbon"
 import { type Static, Type } from "typebox"
 import { splitDiscordContent } from "../discord-message"
+import type { createVoice } from "../voice"
 import { Tool } from "./tool"
 
 const commonSchema = Type.Object({
@@ -57,6 +58,39 @@ const commonSchema = Type.Object({
 })
 
 const discordSchema = Type.Union([
+	Type.Intersect([
+		commonSchema,
+		Type.Object({
+			action: Type.Literal("joinVoice"),
+			guildId: Type.String(),
+			memberId: Type.String({
+				description: "Discord user whose current voice channel to join."
+			})
+		})
+	]),
+	Type.Intersect([
+		commonSchema,
+		Type.Object({
+			action: Type.Literal("leaveVoice"),
+			channelId: Type.String()
+		})
+	]),
+	Type.Intersect([
+		commonSchema,
+		Type.Object({
+			action: Type.Literal("getVoiceState")
+		})
+	]),
+	Type.Intersect([
+		commonSchema,
+		Type.Object({
+			action: Type.Literal("speak"),
+			channelId: Type.String(),
+			query: Type.String({
+				description: "Words to speak in the connected voice channel."
+			})
+		})
+	]),
 	Type.Intersect([
 		commonSchema,
 		Type.Object({
@@ -743,7 +777,43 @@ const raw = (value: unknown): unknown => {
 	return value
 }
 
-const createAction = (client: Client, params: DiscordParams) => {
+const createAction = (
+	client: Client,
+	params: DiscordParams,
+	voice: ReturnType<typeof createVoice> | undefined
+) => {
+	if (params.action === "getVoiceState")
+		return {
+			execute: () =>
+				voice?.state(params.memberId, params.guildId) ?? {
+					enabled: false
+				}
+		}
+	if (
+		params.action === "joinVoice" ||
+		params.action === "leaveVoice" ||
+		params.action === "speak"
+	) {
+		if (!voice) throw new Error("Discord voice is disabled")
+		return {
+			execute: async () => {
+				if (params.action === "joinVoice")
+					await voice.join(
+						params.guildId,
+						params.memberId,
+						params.channelId
+					)
+				else if (params.action === "speak")
+					await voice.speak(params.channelId, params.query)
+				else {
+					if (voice.state().channelId !== params.channelId)
+						throw new Error("Not in this voice channel")
+					voice.leave()
+				}
+				return voice.state()
+			}
+		}
+	}
 	if (params.action === "fetch_user")
 		return new FetchUserAction(client, params)
 	if (params.action === "fetch_guild")
@@ -797,7 +867,7 @@ const createAction = (client: Client, params: DiscordParams) => {
 		return new BanMemberAction(client, params)
 	if (params.action === "send_message")
 		return new SendMessageAction(client, params)
-	return new BanMemberAction(client, params)
+	throw new Error("Unknown Discord action")
 }
 
 class SendMessageAction extends DiscordAction {
@@ -852,15 +922,18 @@ class DiscordTool extends Tool<typeof discordSchema> {
 	name = "discord"
 	label = "Discord"
 	description =
-		"Fetch Discord info, search messages, react/pin messages, create/edit roles/channels, edit channel permissions, manage member roles/nicknames, and timeout/kick/ban members, and send messages with file attachments."
+		"Fetch Discord info, search messages, react/pin messages, create/edit roles/channels, edit channel permissions, manage member roles/nicknames, and timeout/kick/ban members, send messages with file attachments, getVoiceState (optional memberId), joinVoice, leaveVoice, or speak."
 	parameters = discordSchema
 
-	constructor(private getClient: () => Client) {
+	constructor(
+		private getClient: () => Client,
+		private getVoice: () => ReturnType<typeof createVoice> | undefined
+	) {
 		super()
 	}
 
 	protected async execute(toolCallId: string, params: DiscordParams) {
-		console.log("[discord] tool started", {
+		const details = {
 			id: toolCallId,
 			action: params.action,
 			idParam: params.id,
@@ -875,11 +948,23 @@ class DiscordTool extends Tool<typeof discordSchema> {
 			query: params.query,
 			limit: params.limit,
 			force: params.force
-		})
+		}
+		console.log(
+			"[discord] tool started",
+			Object.fromEntries(
+				Object.entries(details).filter(
+					([, value]) => value !== undefined
+				)
+			)
+		)
 
 		try {
 			const rawResult = raw(
-				await createAction(this.getClient(), params).execute()
+				await createAction(
+					this.getClient(),
+					params,
+					this.getVoice()
+				).execute()
 			)
 			const text = JSON.stringify(rawResult, null, 2).slice(0, 20000)
 			console.log("[discord] tool finished", {
@@ -911,5 +996,7 @@ class DiscordTool extends Tool<typeof discordSchema> {
 	}
 }
 
-export const createDiscordTool = (getClient: () => Client) =>
-	new DiscordTool(getClient).toDefinition()
+export const createDiscordTool = (
+	getClient: () => Client,
+	getVoice: () => ReturnType<typeof createVoice> | undefined
+) => new DiscordTool(getClient, getVoice).toDefinition()

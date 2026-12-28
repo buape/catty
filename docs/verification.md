@@ -2,18 +2,14 @@
 
 ## Commands
 
-Passed:
-
 ```bash
 bun run typecheck
+bun run lint
+bun test
 bun run build
 bun run build:binary
 bun run release
 ```
-
-Unavailable:
-
-- no `test` script in `package.json`
 
 ## Binary outputs
 
@@ -71,6 +67,16 @@ Matches required behavior:
 - default mode is `all`
 - per-channel override wins
 - implemented modes: `all`, `mention-or-reply`, `prefix`
+
+## Discord voice checks
+
+Use a private test channel with consenting participants. Set `voice.listenTimeoutSeconds = 30` and enable verbose logs **only in the test config**. Logs may contain transcripts.
+
+1. Try `/join` and autojoin separately. Confirm the deafened icon and inactive status. Speaking must not start a capture, transcription request or provider socket.
+2. Try `/listen` from outside the channel, with a denied account and with an account excluded by `voiceUsers`. Each attempt must leave Catty deafened.
+3. As an authorized participant, run `/listen`. Check the channel notice and `/voice-status`. Ask about the current conversation and interrupt the reply. Check that the speaker's voice interrupts playback but speaker echo does not.
+4. Run `/deafen` during speech. Repeat with the timeout, `/stop` in the voice chat, and `/leave`. Verify capture stops, pending audio requests are cancelled, realtime sockets close and no further speech reaches the provider. Check a fresh `/listen` works without replaying old audio.
+5. Send an audio file and a Discord voice message while inactive. Both should get text replies without activating live capture.
 
 ## Session inspection
 

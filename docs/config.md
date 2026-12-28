@@ -97,6 +97,11 @@ verbose = false
 # What to do with one-off jobs after each run. Default: delete.
 # oneOffCleanup = "delete" # or "archive" to move into jobs/_archive
 
+[voice]
+# transcribeProvider = "openrouter"
+# speechProvider = "elevenlabs"
+# listenTimeoutSeconds = 300
+
 # DO NOT CHANGE THIS VALUE
 version = 7
 ```
@@ -253,6 +258,65 @@ There is no automatic replay. After accepted input hooks and agent work settle, 
 
 `/stop` closes admission and calls Pi's abort, but Pi input preflight has no cancellation signal: an already-accepted asynchronous hook can finish later and start a continuation. Catty waits for it before releasing files or replacing the session after compaction failure. Uncooperative hooks can delay completion. Offline real-SDK tests cover these boundaries; they are not live Discord/provider certification.
 
+## Discord voice
+
+Send a Discord voice message or upload an audio file for a text reply. These follow the usual text response rules and don't turn on live listening.
+
+For a live conversation, give Catty **Connect**, **Speak** and **Send Messages** in the voice channel. Install FFmpeg with libopus for spoken replies (`brew install ffmpeg` on macOS). Without speech output, Catty replies in the voice channel's text chat.
+
+### Start and stop listening
+
+1. Join a voice channel and run `/join`, or ask Catty to join you. **Catty joins deafened**, including on autojoin. It doesn't capture participant audio or open a provider audio session.
+2. Let everyone know before running `/listen`. You must be in the same voice channel and pass [authorization](#auth) in both the command channel and the voice channel. If you set `voiceUsers`, you must be on that list too. Catty posts its status in the voice channel's chat. Check it anytime with `/voice-status`.
+3. Talk normally. You can interrupt a spoken reply. Catty uses the same pi session, memory and tools as the voice channel's text chat.
+4. Run `/deafen` to stop capture, close provider audio sessions and stop playback without leaving. Listening also ends after `listenTimeoutSeconds` (default: 300 seconds from activation, even if people keep talking). Run `/listen` again to start another session. In the voice channel's chat, `/stop` also cancels the current pi turn.
+
+Use `/leave` to disconnect. Catty stays in one channel across all servers and leaves when it's empty.
+
+While listening, Catty sends authorized speech to your transcription provider. Transcripts enter pi history and can appear in verbose logs. Anyone in the channel can hear spoken replies. Jobs can check `getVoiceState` and use `speak` while listening. Neither a job nor a wake word can start listening.
+
+### Configure voice
+
+Add these settings to the matching sections in your config and restart Catty. This example uses OpenRouter Whisper for transcription and ElevenLabs for speech:
+
+```toml
+[pi.apiKeys]
+openrouter = "your-openrouter-key"
+elevenlabs = "your-elevenlabs-key"
+
+[voice]
+transcribeProvider = "openrouter"
+transcribeModel = "openai/whisper-large-v3-turbo"
+speechProvider = "elevenlabs"
+speechModel = "eleven_v4"
+voice = "your-elevenlabs-voice-id"
+listenTimeoutSeconds = 300
+wakeWords = ["catty", "hey catty"]
+```
+
+- To use one provider for both directions, set `provider` to `openrouter`, `elevenlabs` or `openai` and omit the two provider overrides. Omit model and voice settings for provider defaults. You can also use the provider's API key environment variable.
+- For streaming transcription, use `elevenlabs/scribe-v3-live` with OpenRouter realtime access or `scribe_v3_live` with ElevenLabs. Attachments use Scribe v2 with either live model.
+- With no transcription provider, Catty can use the selected, authenticated GPT-6.3 Astra model if its endpoint accepts audio. Otherwise voice is disabled. Set `enabled = false` under `[voice]` to disable voice explicitly.
+
+### Choose who can speak and trigger autojoin
+
+```toml
+[responses]
+voiceMode = "intelligent"
+autoJoin = ["voice-channel-id"]
+autoJoinUsers = ["your-user-id"]
+
+[responses.guilds."guild-id".channels."voice-channel-id"]
+voiceMode = "wake"
+voiceUsers = ["your-user-id"]
+```
+
+Voice settings under `responses` follow the same [scope precedence](#response-modes) as text.
+
+- `autoJoin` defaults to `false`. Set it to `true` for all channels or list channel IDs. Catty checks on startup and when users join. Autojoin never starts listening.
+- `autoJoinUsers` restricts whose arrival triggers a join. `voiceUsers` restricts who can start listening and whose speech Catty processes. Omit either list for all authorized users, or set it to `[]` for nobody.
+- `voiceMode` defaults to `intelligent`: Catty decides whether to reply. Use `always` to request a reply every turn or `wake` to require a wake word (default: `catty`). Wake mode transcribes authorized speech **before** checking the wake word.
+
 ## DM logs
 
 Set `dmLogs.channelId` to copy allowed DM exchanges into a Discord channel.
@@ -285,7 +349,7 @@ session = "guild"
 
 This override takes precedence whether `pi.channelSessions` is `true`, `false`, or omitted. All accepted messages, reactions, component interactions, and `/stop` commands in that guild resolve to the same persistent session and queue, including threads and forum posts. Different guilds remain isolated and can run concurrently. Guild authorization and response/mention settings are unchanged; grouping does not make otherwise ignored messages eligible.
 
-Unconfigured guilds and DMs retain the global `channelSessions` behavior. Voice and scheduled jobs retain their existing session selection. Guild sessions persist under `.internal/guild-sessions/<guild-id>/`; existing channel-session paths are unchanged. Enabling a guild override starts or resumes that guild's history; it does not merge old main/channel histories. Removing it restores the global routing without deleting stored histories. `--new` and automatic compaction-failure recovery also apply to guild sessions.
+Unconfigured guilds and DMs retain the global `channelSessions` behavior. Live voice uses the voice channel's session. Scheduled jobs use their configured session. Guild sessions persist under `.internal/guild-sessions/<guild-id>/`; existing channel-session paths are unchanged. Enabling a guild override starts or resumes that guild's history; it does not merge old main/channel histories. Removing it restores the global routing without deleting stored histories. `--new` and automatic compaction-failure recovery also apply to guild sessions.
 
 Inspect the guild session with `catty preview --guild GUILD_ID`, or `catty preview jade --guild GUILD_ID` for a named agent. Use this explicit guild form rather than passing a channel ID when grouping is enabled. Restart Catty after changing the config.
 
