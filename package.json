@@ -25,7 +25,7 @@
 		"@earendil-works/pi-coding-agent": "^1.10.0",
 		"@earendil-works/pi-server": "^1.1.0",
 		"@tobilu/qmd": "^2.8.3",
-		"node-llama-cpp": "3.20.0",
+		"node-llama-cpp": "3.22.5",
 		"opusscript": "^0.1.1",
 		"quickjs-wasi": "3.11.0"
 	},
