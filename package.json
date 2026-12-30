@@ -27,7 +27,7 @@
 		"@tobilu/qmd": "^2.8.3",
 		"node-llama-cpp": "3.20.0",
 		"opusscript": "^0.1.1",
-		"quickjs-wasi": "3.11.0"
+		"quickjs-wasi": "3.12.0"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.5.15",
